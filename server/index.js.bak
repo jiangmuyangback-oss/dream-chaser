@@ -1,0 +1,118 @@
+
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import { supabase } from './supabase.js';
+import OpenAI from 'openai';
+
+dotenv.config();
+
+const app = express();
+const port = process.env.PORT || 3000;
+
+app.use(cors());
+app.use(express.json());
+
+// OpenAI (Doubao) Setup
+const openai = new OpenAI({
+    apiKey: process.env.ARK_API_KEY,
+    baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
+});
+
+// Routes
+
+// GET /api/dreams - Fetch all dreams
+app.get('/api/dreams', async (req, res) => {
+    const { data, error } = await supabase
+        .from('dreams')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+    if (error) {
+        return res.status(500).json({ error: error.message });
+    }
+    res.json(data);
+});
+
+// POST /api/dreams - Create a new dream
+app.post('/api/dreams', async (req, res) => {
+    const { date, title, content, mood, tags, imageUrl, analysis, questions } = req.body;
+
+    const { data, error } = await supabase
+        .from('dreams')
+        .insert([
+            { date, title, content, mood, tags, image_url: imageUrl, analysis, questions }
+        ])
+        .select();
+
+    if (error) {
+        return res.status(500).json({ error: error.message });
+    }
+    res.status(201).json(data[0]);
+});
+
+// POST /api/chat - Chat with Dream Assistant
+app.post('/api/chat', async (req, res) => {
+    const { history, message } = req.body;
+
+    try {
+        const messages = [
+            { role: 'system', content: '你是一个温柔、神秘的梦境收音机助手。你的任务是引导用户说出他们的梦境，并在交谈中给予共情。保持回答简短、优雅且富有诗意。' },
+            ...history,
+            { role: 'user', content: message }
+        ];
+
+        const completion = await openai.chat.completions.create({
+            model: process.env.ARK_MODEL_ID,
+            messages: messages,
+        });
+
+        res.json({ response: completion.choices[0].message.content });
+    } catch (error) {
+        console.error('Doubao Chat Error:', error);
+        res.status(500).json({ error: 'Failed to chat with AI' });
+    }
+});
+
+// POST /api/analyze - Analyze a dream
+app.post('/api/analyze', async (req, res) => {
+    const { dreamContent } = req.body;
+
+    try {
+        const completion = await openai.chat.completions.create({
+            model: process.env.ARK_MODEL_ID,
+            messages: [
+                { role: 'system', content: '你是一个专业的梦境解析师。' },
+                {
+                    role: 'user', content: `请根据以下梦境内容，给出一个唯美、具有心理学深度的解析。内容包括：1. 简短标题 2. 深度分析 3. 三个引导性问题及回答示例（以第一人称语气）。
+        
+        梦境内容: ${dreamContent}
+        
+        请直接返回 JSON 格式，不要包含 Markdown 代码块标记。格式如下：
+        {
+          "title": "标题",
+          "analysis": "深度分析",
+          "questions": [
+            { "q": "问题1", "a": "回答1" },
+            { "q": "问题2", "a": "回答2" },
+            { "q": "问题3", "a": "回答3" }
+          ]
+        }` }
+            ],
+        });
+
+        let responseText = completion.choices[0].message.content;
+        // Clean up potential markdown code blocks if Doubao includes them despite instructions
+        responseText = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+
+        const analysis = JSON.parse(responseText || "{}");
+        res.json(analysis);
+    } catch (error) {
+        console.error('Doubao Analysis Error:', error);
+        res.status(500).json({ error: 'Failed to analyze dream', details: error.message });
+    }
+});
+
+app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
+});

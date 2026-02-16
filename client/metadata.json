@@ -1,0 +1,8 @@
+
+{
+  "name": "梦境收音机 (Dreamscape)",
+  "description": "一个唯美的梦境记录与深度解析应用，利用 AI 探索你的潜意识边界。支持语音交互、情感追踪与多维度的梦境可视化。",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
